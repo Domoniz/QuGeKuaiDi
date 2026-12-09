@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4×1 小组件：横向均分四个纯图标按钮 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true"
+    android:orientation="horizontal"
+    android:padding="4dp">
+
+    <ImageButton
+        android:id="@+id/btn_cainiao"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_button_ripple"
+        android:contentDescription="@string/widget_btn_cainiao"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/cainiao" />
+
+    <ImageButton
+        android:id="@+id/btn_taobao"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_button_ripple"
+        android:contentDescription="@string/widget_btn_taobao"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/taobao" />
+
+    <ImageButton
+        android:id="@+id/btn_pdd"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_button_ripple"
+        android:contentDescription="@string/widget_btn_pdd"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/pinduoduo" />
+
+    <ImageButton
+        android:id="@+id/btn_all"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_button_ripple"
+        android:contentDescription="@string/widget_btn_all"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/qugekuaidi" />
+</LinearLayout>

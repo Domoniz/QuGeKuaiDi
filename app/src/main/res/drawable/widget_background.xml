@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小组件白色圆角底：Android 12+ 启动器可能按系统圆角参数裁剪，
+     根布局已标记 @android:id/background 以便正确识别背景 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/widget_surface" />
+    <corners android:radius="20dp" />
+</shape>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- qugekuaidi.png 缩放到可见区域内居中，
+     四周用与图片一致的浅黄色底补齐，由系统遮罩裁出圆角 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground_image" />
+</adaptive-icon>

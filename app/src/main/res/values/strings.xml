@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">取个快递</string>
+
+    <!-- 小组件 -->
+    <string name="widget_4x1_label">取个快递（4×1）</string>
+    <string name="widget_2x2_label">取个快递（2×2）</string>
+    <string name="widget_description">四个快捷入口：菜鸟取件码、淘宝待取、拼多多待取、打开应用</string>
+    <string name="widget_btn_cainiao">菜鸟取件码</string>
+    <string name="widget_btn_taobao">淘宝待取快递</string>
+    <string name="widget_btn_pdd">拼多多待取快递</string>
+    <string name="widget_btn_all">打开取个快递</string>
+</resources>

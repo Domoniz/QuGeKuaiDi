@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="app_background">#EFF5FB</color>
+    <!-- 自适应图标底色：与 qugekuaidi.png 的浅黄底一致 -->
+    <color name="ic_launcher_background">#FFF3D1</color>
+
+    <!-- 小组件：白色卡底 -->
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_primary">#4C9FE3</color>
+    <color name="widget_ripple">#1F4C9FE3</color>
+</resources>
