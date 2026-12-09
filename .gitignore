@@ -10,3 +10,7 @@ captures/
 *.apk
 *.aab
 build-test.log
+
+# 仓库里只保留 release 目录下的正式安装包
+!release/
+!release/*.apk
