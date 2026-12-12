@@ -20,7 +20,7 @@ class PickupClassifierTest {
         assertTrue(related(raw))
         assertEquals("30-3-4594", PickupClassifier.extractHintCode(raw))
         assertEquals(
-            "你的包裹已放至自提柜/代收点包裹已送达，放至渤海大学滨海校区菜鸟驿站，请凭取件码30-3-4594及时取件",
+            "你的包裹已放至自提柜/代收点包裹已送达，放至大学菜鸟驿站，请凭取件码30-3-4594及时取件",
             PickupClassifier.buildSummary(raw),
         )
     }

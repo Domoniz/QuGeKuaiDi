@@ -2,8 +2,8 @@ package com.quge.kuaidi.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,13 +52,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -69,11 +81,17 @@ import com.quge.kuaidi.storage.CodeStore
 import com.quge.kuaidi.util.AppPrefs
 import com.quge.kuaidi.util.DeepLinkLauncher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(clipboardPrompt: String? = null, onClipboardResult: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    // 底部 TabBar 与左右滑动共用同一个分页状态：0 取件，1 存码
+    val pagerState = rememberPagerState(initialPage = 0) { 2 }
+    val selectedTab = pagerState.currentPage
+    // 两个 Tab 各自记住上下滚动的位置，切走再切回不会跳回顶部
+    val tabScrollStates = listOf(rememberScrollState(), rememberScrollState())
     // 首次打开先进入权限引导；从「设置」页再次进入时不显示「跳过」
     var route by remember {
         mutableStateOf<StorageRoute?>(
@@ -96,8 +114,6 @@ fun HomeScreen(clipboardPrompt: String? = null, onClipboardResult: (Boolean) -> 
     BackHandler(enabled = currentRoute != null) {
         if (currentRoute == StorageRoute.Guide) finishGuide() else route = null
     }
-    // 只有存码 Tab 的首页显示右下角的圆形「+」
-    val showAddButton = currentRoute == null && selectedTab == 1
 
     LaunchedEffect(manualNotice) {
         if (manualNotice != null) {
@@ -131,52 +147,65 @@ fun HomeScreen(clipboardPrompt: String? = null, onClipboardResult: (Boolean) -> 
         }
     }
 
+    // 首页始终留在最底层；进入二级页时缩小、变淡，返回时恢复原样
+    val onSubPage = currentRoute != null
+    val homeScale by animateFloatAsState(if (onSubPage) 0.94f else 1f, tween(240), label = "homeScale")
+    val homeAlpha by animateFloatAsState(if (onSubPage) 0.6f else 1f, tween(240), label = "homeAlpha")
+    // 返回时 route 已清空，退场动画期间仍需要知道刚离开的是哪个二级页
+    var lastSubPage by remember { mutableStateOf<StorageRoute?>(null) }
+    SideEffect { if (currentRoute != null) lastSubPage = currentRoute }
+
+    // 导航栏留白由首页底部的 TabBar 或二级页自己处理，这样 TabBar 的白底能铺到屏幕最底部
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(AppBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .statusBarsPadding(),
     ) {
-        Column(
+        // 最底层：首页始终留在原位
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .graphicsLayer {
+                    scaleX = homeScale
+                    scaleY = homeScale
+                    alpha = homeAlpha
+                },
         ) {
-            // 页面切换：进入时从右侧轻微滑入，返回时反向；引导页首次出现不做动画
-            AnimatedContent(
-                targetState = currentRoute,
-                transitionSpec = { pageTransition(initialState, targetState) },
-                label = "page",
-            ) { page ->
-                // 动画容器会把一次切换中的各页叠放在一起，页内元素必须自己用 Column 排列，
-                // 否则标题行、Tab 栏和内容区会全部重叠在左上角
-                Column(Modifier.fillMaxWidth()) {
-                    if (page == null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 20.dp, end = 14.dp, top = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "取个快递",
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            // 应用级设置入口
-                            HeaderIconButton(onClick = { route = StorageRoute.Status }) {
-                                SettingsIcon(Modifier.size(20.dp))
-                            }
-                        }
-                        TabBar(
-                            selectedTab = selectedTab,
-                            onTabSelected = { selectedTab = it },
-                            modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 10.dp),
+            Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "取个快递",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f),
                         )
-                        Crossfade(targetState = selectedTab, animationSpec = tween(150), label = "tabContent") { tab ->
+                        // 应用级设置入口
+                        HeaderIconButton(onClick = { route = StorageRoute.Status }) {
+                            SettingsIcon(Modifier.size(20.dp))
+                        }
+                    }
+                    // 首页左右滑动切换「取件」「存码」，与底部 TabBar 联动。
+                    // 分页区域占满标题下方的全部高度，内容不满一屏时下方的空白也能滑动切换。
+                    // 启动时把相邻页面一并建好，避免第一次滑动时边跟手移动边创建整页内容而掉帧
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        beyondViewportPageCount = 1,
+                    ) { tab ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(tabScrollStates[tab]),
+                        ) {
                             when (tab) {
                                 0 -> JumpTabContent()
                                 else -> StorageTabContent(
@@ -187,43 +216,69 @@ fun HomeScreen(clipboardPrompt: String? = null, onClipboardResult: (Boolean) -> 
                                     onAction = ::handleAction,
                                 )
                             }
-                        }
-                    } else {
-                        when (page) {
-                            is StorageRoute.Detail -> StorageDetailScreen(
-                                recordId = page.recordId,
-                                onBack = { route = null },
-                                onAction = ::handleAction,
-                            )
-                            StorageRoute.Completed -> StorageCompletedScreen(
-                                onBack = { route = null },
-                                onAction = ::handleAction,
-                            )
-                            StorageRoute.Status -> StorageStatusScreen(
-                                onBack = { route = null },
-                                onOpenGuide = { route = StorageRoute.Guide },
-                                onCleared = { manualNotice = "已清空" },
-                            )
-                            StorageRoute.Guide -> PermissionGuideScreen(
-                                showSkip = showGuideSkip,
-                                onFinish = finishGuide,
-                                onSkip = finishGuide,
-                            )
+                            // 底部留出撤销条的位置，避免盖住最后一条
+                            Spacer(Modifier.height(if (tab == 1) 72.dp else 28.dp))
                         }
                     }
+                    // 底部 TabBar 属于首页：进入二级页时随首页一起缩小，再被上层页面盖住
+                    BottomTabBar(
+                        selectedTab = selectedTab,
+                        onTabSelected = { tab -> scope.launch { pagerState.animateScrollToPage(tab) } },
+                    )
                 }
-            }
-            // 存码页底部留出圆形「+」的位置，避免挡住最后一条
-            Spacer(Modifier.height(if (showAddButton) 96.dp else 28.dp))
         }
 
-        if (showAddButton) {
-            AddButton(
-                onClick = { showManualAdd = true },
+        // 最上层：二级页从右侧整页盖上来，返回时向右滑走，露出下面的首页。
+        // 首次启动直接进入权限引导时，这一层一开始就是显示状态，不播放进入动画
+        AnimatedVisibility(
+            visible = onSubPage,
+            enter = slideInHorizontally(tween(240)) { fullWidth -> fullWidth },
+            exit = slideOutHorizontally(tween(240)) { fullWidth -> fullWidth },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            // 二级页之间切换时，内容交叉淡化，底色保持不变，不会露出下层页面
+            AnimatedContent(
+                targetState = currentRoute ?: lastSubPage,
+                transitionSpec = { subPageTransition() },
+                label = "subPage",
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 24.dp),
-            )
+                    .fillMaxSize()
+                    .background(AppBackground),
+            ) { page ->
+                if (page != null) {
+                // 二级页自带底色，才能把下层页面完全盖住
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AppBackground)
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding(),
+                ) {
+                    when (page) {
+                        is StorageRoute.Detail -> StorageDetailScreen(
+                            recordId = page.recordId,
+                            onBack = { route = null },
+                            onAction = ::handleAction,
+                        )
+                        StorageRoute.Completed -> StorageCompletedScreen(
+                            onBack = { route = null },
+                            onAction = ::handleAction,
+                        )
+                        StorageRoute.Status -> StorageStatusScreen(
+                            onBack = { route = null },
+                            onOpenGuide = { route = StorageRoute.Guide },
+                            onCleared = { manualNotice = "已清空" },
+                        )
+                        StorageRoute.Guide -> PermissionGuideScreen(
+                            showSkip = showGuideSkip,
+                            onFinish = finishGuide,
+                            onSkip = finishGuide,
+                        )
+                    }
+                    Spacer(Modifier.height(28.dp))
+                }
+                }
+            }
         }
 
         undoState?.let { state ->
@@ -233,10 +288,9 @@ fun HomeScreen(clipboardPrompt: String? = null, onClipboardResult: (Boolean) -> 
                     state.onUndo()
                     undo = null
                 },
-                // 圆形「+」出现时，撤销条上移，避免互相遮挡
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (showAddButton) 96.dp else 24.dp),
+                    .padding(bottom = 20.dp),
             )
         }
     }
@@ -261,51 +315,129 @@ fun HomeScreen(clipboardPrompt: String? = null, onClipboardResult: (Boolean) -> 
         )
     }
 }
-// ---------- Tab 栏 ----------
+// ---------- 底部 TabBar ----------
 
-/** 页面层级：数值大的页面在更深层，进入时从右侧滑入，返回时反向。 */
-private fun pageDepth(route: StorageRoute?): Int = when (route) {
-    null -> 0
-    StorageRoute.Status, StorageRoute.Completed -> 1
-    is StorageRoute.Detail, StorageRoute.Guide -> 2
-}
-
-/** 页面切换动画：新页面淡入并滑动约十分之一屏宽，旧页面同时淡出。 */
-private fun pageTransition(from: StorageRoute?, to: StorageRoute?): ContentTransform {
-    val direction = if (pageDepth(to) >= pageDepth(from)) 1 else -1
-    return (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { direction * it / 10 }) togetherWith
-        (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -direction * it / 10 })
-}
+/** 二级页之间切换时只做内容交叉淡化，底色不变。 */
+private fun subPageTransition(): ContentTransform = fadeIn(tween(150)) togetherWith fadeOut(tween(150))
 
 @Composable
-private fun TabBar(selectedTab: Int, onTabSelected: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier = modifier) {
-        TabLabel(label = "取件", selected = selectedTab == 0, onClick = { onTabSelected(0) })
-        Spacer(Modifier.width(24.dp))
-        TabLabel(label = "存码", selected = selectedTab == 1, onClick = { onTabSelected(1) })
+private fun BottomTabBar(selectedTab: Int, onTabSelected: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier.fillMaxWidth(), color = CardSurface) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(thickness = 0.75.dp, color = Outline)
+            Row(modifier = Modifier.fillMaxWidth().height(60.dp)) {
+                BottomTabItem(
+                    label = "取件",
+                    selected = selectedTab == 0,
+                    onClick = { onTabSelected(0) },
+                ) { color -> PackageIcon(Modifier.size(22.dp), color = color) }
+                BottomTabItem(
+                    label = "存码",
+                    selected = selectedTab == 1,
+                    onClick = { onTabSelected(1) },
+                ) { color -> TicketIcon(Modifier.size(22.dp), color = color) }
+            }
+        }
     }
 }
 
 @Composable
-private fun TabLabel(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RowScope.BottomTabItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(150),
+        label = "bottomTabScale",
+    )
+    val color = if (selected) Primary else TextSecondary
+
     Column(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
+        icon(color)
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
-            fontSize = 16.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) Primary else TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = color,
         )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .width(if (selected) 24.dp else 24.dp)
-                .height(3.dp)
-                .clip(CircleShape)
-                .background(if (selected) Primary else Color.Transparent),
+    }
+}
+
+/** 取件图标：带胶带的线框纸箱 */
+@Composable
+private fun PackageIcon(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier = modifier) {
+        val unit = size.width / 24f
+        fun at(x: Float, y: Float) = Offset(x * unit, y * unit)
+        val stroke = 1.7.dp.toPx()
+        val outline = Path().apply {
+            moveTo(12f * unit, 3.5f * unit)
+            lineTo(20.5f * unit, 8f * unit)
+            lineTo(20.5f * unit, 16f * unit)
+            lineTo(12f * unit, 20.5f * unit)
+            lineTo(3.5f * unit, 16f * unit)
+            lineTo(3.5f * unit, 8f * unit)
+            close()
+        }
+        drawPath(
+            path = outline,
+            color = color,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+        drawLine(color, at(3.5f, 8f), at(12f, 12.5f), stroke, StrokeCap.Round)
+        drawLine(color, at(20.5f, 8f), at(12f, 12.5f), stroke, StrokeCap.Round)
+        drawLine(color, at(12f, 12.5f), at(12f, 20.5f), stroke, StrokeCap.Round)
+        // 封箱胶带
+        drawLine(color, at(7.75f, 5.75f), at(16.25f, 10.25f), stroke * 0.7f, StrokeCap.Round)
+    }
+}
+
+/** 存码图标：中间带虚线的取件码小票 */
+@Composable
+private fun TicketIcon(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier = modifier) {
+        val unit = size.width / 24f
+        val stroke = 1.7.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(3.5f * unit, 6f * unit),
+            size = Size(17f * unit, 12f * unit),
+            cornerRadius = CornerRadius(2.5f * unit),
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // 票根分隔线
+        drawLine(
+            color = color,
+            start = Offset(15.5f * unit, 8.5f * unit),
+            end = Offset(15.5f * unit, 15.5f * unit),
+            strokeWidth = stroke * 0.7f,
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.6f * unit, 2f * unit)),
+        )
+        // 票面文字
+        drawLine(color, Offset(6.5f * unit, 10.5f * unit), Offset(12.5f * unit, 10.5f * unit), stroke * 0.7f, StrokeCap.Round)
+        drawLine(color, Offset(6.5f * unit, 13.5f * unit), Offset(10f * unit, 13.5f * unit), stroke * 0.7f, StrokeCap.Round)
     }
 }
 
@@ -577,41 +709,6 @@ private fun PendingRow(target: LaunchTarget, onClick: () -> Unit) {
 }
 
 // ---------- 自绘图标 ----------
-
-/** 存码页右下角的圆形「+」，点击手动录入。 */
-@Composable
-private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(150),
-        label = "addButtonScale",
-    )
-
-    Surface(
-        modifier = modifier
-            .size(56.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-        shape = CircleShape,
-        color = Primary,
-        shadowElevation = 6.dp,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            PlusIcon(Modifier.size(24.dp), color = Color.White)
-        }
-    }
-}
-
 @Composable
 internal fun ChevronIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(18.dp)) {

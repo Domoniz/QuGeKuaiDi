@@ -15,7 +15,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +66,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -132,14 +136,12 @@ fun StorageTabContent(
             text = "待取",
             modifier = Modifier.padding(top = 6.dp),
             trailing = {
-                Text(
-                    text = "已取件",
-                    fontSize = 13.sp,
-                    color = TextSecondary,
-                    modifier = Modifier
-                        .clickable(onClick = onOpenCompleted)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 手动录入入口与「已取件」入口样式一致：浅蓝底的胶囊按钮
+                    HeaderPillButton(label = "手动添加", onClick = onManualAdd)
+                    Spacer(Modifier.width(12.dp))
+                    HeaderPillButton(label = "已取件", onClick = onOpenCompleted)
+                }
             },
         )
 
@@ -151,7 +153,7 @@ fun StorageTabContent(
         Spacer(Modifier.height(12.dp))
 
         if (active.isEmpty()) {
-            StorageEmptyState(onAdd = onManualAdd)
+            StorageEmptyState()
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // 所有消息直接列出，不按来源折叠
@@ -587,15 +589,20 @@ fun SwipeRecordItem(
                     scaleY = scale
                 }
                 .pointerInput(record.id) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val open = offsetX.value < -openWidth / 2
-                            scope.launch { offsetX.animateTo(if (open) -openWidth else 0f, tween(200)) }
-                        },
-                        onDragCancel = { scope.launch { offsetX.animateTo(0f, tween(200)) } },
-                    ) { change, dragAmount ->
-                        change.consume()
-                        scope.launch { offsetX.snapTo((offsetX.value + dragAmount).coerceIn(-openWidth, 0f)) }
+                    // 卡片操作优先：向左滑，或卡片已经滑开时的任意方向滑动，都由卡片接管；
+                    // 卡片合拢时向右滑不拦截，交给外层分页切换回「取件」页
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slopChange = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                            if (overSlop < 0f || offsetX.value < 0f) change.consume()
+                        } ?: return@awaitEachGesture
+                        horizontalDrag(slopChange.id) { change ->
+                            val delta = change.positionChange().x
+                            change.consume()
+                            scope.launch { offsetX.snapTo((offsetX.value + delta).coerceIn(-openWidth, 0f)) }
+                        }
+                        val open = offsetX.value < -openWidth / 2
+                        scope.launch { offsetX.animateTo(if (open) -openWidth else 0f, tween(200)) }
                     }
                 }
                 .clickable(
@@ -613,6 +620,9 @@ fun SwipeRecordItem(
 
 @Composable
 private fun RecordCardContent(record: CodeRecord) {
+    // 摘要只按原文计算一次，卡片重建时直接复用
+    val summary = remember(record.rawText) { PickupClassifier.buildSummary(record.rawText) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -621,7 +631,7 @@ private fun RecordCardContent(record: CodeRecord) {
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 // 摘要有多少行就显示多少行，不截断
-                text = PickupClassifier.buildSummary(record.rawText),
+                text = summary,
                 fontSize = 14.sp,
                 lineHeight = 21.sp,
                 color = TextPrimary,
@@ -789,35 +799,34 @@ private fun PermissionHintCard(status: StorageStatus) {
     }
 }
 
-/** 没有任何待取记录时的空态，沿用原占位样式。 */
+/** 「待取」标题行右侧的胶囊按钮：浅蓝底、深蓝字。 */
 @Composable
-private fun StorageEmptyState(onAdd: () -> Unit) {
-    Column(
+private fun HeaderPillButton(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = PrimaryContainer,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = OnPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+    }
+}
+
+/** 没有任何待取记录时的空态，只显示一行提示。 */
+@Composable
+private fun StorageEmptyState() {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 64.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(vertical = 64.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = PrimaryContainer,
-            modifier = Modifier.size(72.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) { PlusIcon() }
-        }
-        Spacer(Modifier.height(16.dp))
         Text(text = "还没有待取的快递", fontSize = 13.sp, color = TextSecondary)
-        Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = onAdd,
-            shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Primary,
-                contentColor = Color.White,
-            ),
-        ) {
-            Text(text = "手动添加", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
     }
 }
 
